@@ -753,21 +753,31 @@ async function autoFillWord(resetKey = false) {
 
   try {
     showToast("AIで自動入力中...");
+    try { localStorage.removeItem("vv_gemini_model"); } catch (e) {}
     let model = await pickGeminiModel(apiKey);
     const promptText =
       `大学受験英単語「${term}」の情報をJSONのみで返してください。前置きやコードブロックは不要です。` +
       `キーは ipa, pos, meaning, emoji, phrase, example, hint の7つ。meaningは自然な日本語訳にしてください。`;
 
-    const callModel = (m) => fetch(
-      `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: promptText }] }]
-        })
-      }
-    );
+    const callModel = (m) => {
+  const cleanModel = String(m || "").replace(/^models\//, "").trim();
+  if (!cleanModel) {
+    return Promise.reject(new Error("モデル名が空です"));
+  }
+  const url =
+    "https://generativelanguage.googleapis.com/v1beta/models/" +
+    encodeURIComponent(cleanModel) +
+    ":generateContent?key=" +
+    encodeURIComponent(apiKey);
+
+  return fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: promptText }] }]
+    })
+  });
+};
 
     let res = await callModel(model);
     if (res.status === 404 || res.status === 400) {
