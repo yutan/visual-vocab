@@ -753,7 +753,6 @@ async function autoFillWord(resetKey = false) {
 
   try {
     showToast("AIで自動入力中...");
-    try { localStorage.removeItem("vv_gemini_model"); } catch (e) {}
     let model = await pickGeminiModel(apiKey);
     const promptText =
       `大学受験英単語「${term}」の情報をJSONのみで返してください。前置きやコードブロックは不要です。` +
