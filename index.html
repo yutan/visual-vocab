@@ -683,6 +683,33 @@
       `;
     }
 
+async function pickGeminiModel(apiKey) {
+  try {
+    const cached = localStorage.getItem("vv_gemini_model");
+    if (cached) return cached;
+  } catch (e) {}
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const models = Array.isArray(data?.models) ? data.models : [];
+
+  const supported = models
+    .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+    .map(m => (m.name || "").replace(/^models\//, ""));
+
+  const preferred =
+    supported.find(name => name.includes("flash") && !name.includes("lite")) ||
+    supported.find(name => name.includes("flash")) ||
+    supported[0];
+
+  if (!preferred) throw new Error("利用可能なGeminiモデルが見つかりません");
+  try { localStorage.setItem("vv_gemini_model", preferred); } catch (e) {}
+  return preferred;
+}
+
 async function autoFillWord(resetKey = false) {
   const term = document.getElementById("fWord").value.trim();
   if (!term) {
@@ -692,7 +719,10 @@ async function autoFillWord(resetKey = false) {
 
   let apiKey = "";
   try {
-    if (resetKey) localStorage.removeItem("vv_gemini_key");
+    if (resetKey) {
+      localStorage.removeItem("vv_gemini_key");
+      localStorage.removeItem("vv_gemini_model");
+    }
     apiKey = localStorage.getItem("vv_gemini_key") || "";
   } catch (e) {}
 
@@ -704,11 +734,36 @@ async function autoFillWord(resetKey = false) {
     }
   }
 
-  if (apiKey) {
-    try {
-      showToast("AIで自動入力中...");
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+  if (!apiKey) {
+    showToast("APIキー未設定のため日本語訳は手入力になります");
+    return;
+  }
+
+  try {
+    showToast("AIで自動入力中...");
+    let model = await pickGeminiModel(apiKey);
+
+    let res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{
+            parts: [{
+              text: `大学受験英単語「${term}」の情報をJSONのみで返してください。キーは ipa, pos, meaning, emoji, phrase, example, hint の7つ。meaningは自然な日本語訳にしてください。`
+            }]
+          }],
+          generationConfig: { responseMimeType: "application/json" }
+        })
+      }
+    );
+
+    if (res.status === 404) {
+      try { localStorage.removeItem("vv_gemini_model"); } catch (e) {}
+      model = await pickGeminiModel(apiKey);
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -722,30 +777,28 @@ async function autoFillWord(resetKey = false) {
           })
         }
       );
-      if (!res.ok) {
-        const errText = await res.text().catch(() => "");
-        throw new Error(`HTTP ${res.status}: ${errText.slice(0, 120)}`);
-      }
-      const data = await res.json();
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-      const info = JSON.parse(rawText);
-
-      if (info.ipa) document.getElementById("fIpa").value = info.ipa;
-      if (info.pos) document.getElementById("fPos").value = info.pos;
-      if (info.meaning) document.getElementById("fMeaning").value = info.meaning;
-      if (info.emoji) document.getElementById("fEmoji").value = info.emoji;
-      if (info.phrase) document.getElementById("fPhrase").value = info.phrase;
-      if (info.example) document.getElementById("fExample").value = info.example;
-      if (info.hint) document.getElementById("fHint").value = info.hint;
-      showToast("AIで日本語訳まで自動入力しました");
-      return;
-    } catch (e) {
-      showToast(`AIエラー: ${e.message || "通信失敗"}`);
-      return;
     }
-  }
 
-  showToast("APIキー未設定のため日本語訳は手入力になります");
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`HTTP ${res.status}: ${errText.slice(0, 120)}`);
+    }
+
+    const data = await res.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
+    const info = JSON.parse(rawText);
+
+    if (info.ipa) document.getElementById("fIpa").value = info.ipa;
+    if (info.pos) document.getElementById("fPos").value = info.pos;
+    if (info.meaning) document.getElementById("fMeaning").value = info.meaning;
+    if (info.emoji) document.getElementById("fEmoji").value = info.emoji;
+    if (info.phrase) document.getElementById("fPhrase").value = info.phrase;
+    if (info.example) document.getElementById("fExample").value = info.example;
+    if (info.hint) document.getElementById("fHint").value = info.hint;
+    showToast(`AIで自動入力しました（${model}）`);
+  } catch (e) {
+    showToast(`AIエラー: ${e.message || "通信失敗"}`);
+  }
 }
 
     function saveWord() {
