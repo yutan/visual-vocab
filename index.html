@@ -696,18 +696,30 @@ async function pickGeminiModel(apiKey) {
   const data = await res.json();
   const models = Array.isArray(data?.models) ? data.models : [];
 
+  const blocked = /(image|audio|tts|embedding|veo|imagen|live|aqa|robotics|computer-use)/i;
   const supported = models
     .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
-    .map(m => (m.name || "").replace(/^models\//, ""));
+    .map(m => (m.name || "").replace(/^models\//, ""))
+    .filter(name => !blocked.test(name));
 
   const preferred =
-    supported.find(name => name.includes("flash") && !name.includes("lite")) ||
-    supported.find(name => name.includes("flash")) ||
+    supported.find(name => /flash/i.test(name) && !/lite/i.test(name)) ||
+    supported.find(name => /flash/i.test(name)) ||
     supported[0];
 
-  if (!preferred) throw new Error("利用可能なGeminiモデルが見つかりません");
+  if (!preferred) throw new Error("テキスト生成に使えるGeminiモデルが見つかりません");
   try { localStorage.setItem("vv_gemini_model", preferred); } catch (e) {}
   return preferred;
+}
+
+function parseJsonLoose(text) {
+  const cleaned = String(text || "")
+    .replace(/^```json\s*/i, "")
+    .replace(/^```\s*/i, "")
+    .replace(/```$/i, "")
+    .trim();
+  const match = cleaned.match(/\{[\s\S]*\}/);
+  return JSON.parse(match ? match[0] : cleaned);
 }
 
 async function autoFillWord(resetKey = false) {
@@ -742,51 +754,36 @@ async function autoFillWord(resetKey = false) {
   try {
     showToast("AIで自動入力中...");
     let model = await pickGeminiModel(apiKey);
+    const promptText =
+      `大学受験英単語「${term}」の情報をJSONのみで返してください。前置きやコードブロックは不要です。` +
+      `キーは ipa, pos, meaning, emoji, phrase, example, hint の7つ。meaningは自然な日本語訳にしてください。`;
 
-    let res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    const callModel = (m) => fetch(
+      `[https://generativelanguage.googleapis.com/v1beta/models/$](https://generativelanguage.googleapis.com/v1beta/models/$){encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{
-            parts: [{
-              text: `大学受験英単語「${term}」の情報をJSONのみで返してください。キーは ipa, pos, meaning, emoji, phrase, example, hint の7つ。meaningは自然な日本語訳にしてください。`
-            }]
-          }],
-          generationConfig: { responseMimeType: "application/json" }
+          contents: [{ parts: [{ text: promptText }] }]
         })
       }
     );
 
-    if (res.status === 404) {
+    let res = await callModel(model);
+    if (res.status === 404 || res.status === 400) {
       try { localStorage.removeItem("vv_gemini_model"); } catch (e) {}
       model = await pickGeminiModel(apiKey);
-      res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{
-              parts: [{
-                text: `大学受験英単語「${term}」の情報をJSONのみで返してください。キーは ipa, pos, meaning, emoji, phrase, example, hint の7つ。meaningは自然な日本語訳にしてください。`
-              }]
-            }],
-            generationConfig: { responseMimeType: "application/json" }
-          })
-        }
-      );
+      res = await callModel(model);
     }
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new Error(`HTTP ${res.status}: ${errText.slice(0, 120)}`);
+      throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
     }
 
     const data = await res.json();
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "{}";
-    const info = JSON.parse(rawText);
+    const info = parseJsonLoose(rawText);
 
     if (info.ipa) document.getElementById("fIpa").value = info.ipa;
     if (info.pos) document.getElementById("fPos").value = info.pos;
