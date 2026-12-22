@@ -331,23 +331,11 @@
           <label style="font-size:0.8rem;">日本語訳</label>
           <input id="fMeaning" placeholder="気が進まない、しぶしぶの" />
         </div>
-        <div>
-          <label style="font-size:0.8rem;">絵文字イメージ</label>
-          <input id="fEmoji" placeholder="🐢" />
-        </div>
-        <div>
-          <label style="font-size:0.8rem;">ミニマルフレーズ</label>
-          <input id="fPhrase" placeholder="a reluctant agreement" />
-        </div>
       </div>
       <div class="form-grid">
         <div>
           <label style="font-size:0.8rem;">例文</label>
           <input id="fExample" placeholder="She was reluctant to leave." />
-        </div>
-        <div>
-          <label style="font-size:0.8rem;">コアイメージ・語源</label>
-          <input id="fHint" placeholder="re（後ろへ）＋ luct（争う）→ 引きずる" />
         </div>
       </div>
       <div class="actions">
@@ -756,7 +744,7 @@ async function autoFillWord(resetKey = false) {
     let model = await pickGeminiModel(apiKey);
     const promptText =
       `大学受験英単語「${term}」の情報をJSONのみで返してください。前置きやコードブロックは不要です。` +
-      `キーは ipa, pos, meaning, emoji, phrase, example, hint の7つ。meaningは自然な日本語訳にしてください。`;
+      `キーは ipa, pos, meaning, example, の7つ。meaningは自然な日本語訳にしてください。`;
 
     const callModel = (m) => {
   const cleanModel = String(m || "").replace(/^models\//, "").trim();
